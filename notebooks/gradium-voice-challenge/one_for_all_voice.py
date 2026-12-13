@@ -430,7 +430,7 @@ ABBREV = {
             "incl.": "including", "Intl.": "International", "approx.": "approximately", "vs.": "versus",
             "YoY": "year over year", "QoQ": "quarter over quarter", "e.g.": "for example", "i.e.": "that is",
             "et al.": "and colleagues", "PST": "Pacific time", "EST": "Eastern time", "IST": "India time",
-            "CA": "California", "NY": "New York", "FY": "fiscal year ", "/hr": " per hour", "&&": " and then "},
+            "CA": "California", "NY": "New York", "dep": "departs", "arr": "arrives", "FY": "fiscal year ", "/hr": " per hour", "&&": " and then "},
     "prescription": {"PO": "by mouth", "BID": "twice a day", "TID": "three times a day", "QID": "four times a day",
                      "qHS": "at bedtime", "PRN": "as needed", "ER": "extended release", "Rx:": "Prescription:",
                      "INR": "I N R", "nocte": "at night", "NKDA": "no known drug allergies", "ph.": "phone"},
@@ -541,6 +541,7 @@ def speakable(text, kind="all"):
     s = sub("code digits", r"\b(OTP|PIN|code)\s+(\d{3,4}(?:\s\d{3})?)\b", lambda m: f"{m.group(1)} {say_digits(m.group(2))}", s)
     # Money.
     s = sub("money", r"\$\s?(\d[\d,]*(?:\.\d+)?)(?:\s?([KMBT])\b)?", lambda m: say_money(m.group(1), m.group(2) or ""), s)
+    s = sub("money", r"\bUSD\s?(\d[\d,]*(?:\.\d+)?)\b", lambda m: say_money(m.group(1)), s)
     s = sub("money", r"₹\s?(\d[\d,]*(?:\.\d+)?)(?:\s?(lakh|crore)\b)?", lambda m: f"{say_number(m.group(1))} "
             + (m.group(2) + " " if m.group(2) else "") + "rupees", s)
     # Dates and times.
@@ -649,7 +650,10 @@ CHECKS = []   # speech-to-text round trips
 
 def similarity(a, b):
     """Word-level similarity of two texts after both go through speakable() (so '$5' and 'five dollars' match)."""
-    norm = lambda t: re.findall(r"[a-z0-9]+", speakable(t)[0].lower())
+    def norm(t):
+        t = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", lambda m: num2words(int(m.group(1)), to="ordinal"), speakable(t)[0])
+        t = re.sub(r"\d", lambda m: f" {DIGIT[int(m.group(0))]} ", t.lower().replace("-", " "))
+        return re.findall(r"[a-z]+", t)
     return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio()
 
 
@@ -773,8 +777,8 @@ MINUTE = {"fifteen": 15, "thirty": 30, "forty-five": 45, "forty five": 45}
 
 def find_time(t):
     """'at 8', '8:30', 'at eight thirty', '7 pm' -> 'HH:MM'. Restaurant hours: 5 to 11 without am/pm means evening."""
-    m = re.search(rf"\b(?:at\s+|and\s+)({HOUR})(?:[:.](\d{{2}})|\s+(fifteen|thirty|forty[- ]five))?\s*([ap]\.?m\.?)?(?!\w)", t, re.I) \
-        or re.search(r"\b(\d{1,2}):(\d{2})()\s*([ap]\.?m\.?)?", t, re.I)
+    m = re.search(rf"\b(?:at\s+|and\s+|an\s+)({HOUR})(?:[:.](\d{{2}})|\s+(fifteen|thirty|forty[- ]five))?\s*([ap]\.?m\.?)?(?!\w)", t, re.I) \
+        or re.search(r"\b(\d{1,2})[:.](\d{2})()\s*([ap]\.?m\.?)?", t, re.I)
     if not m:
         return None
     h = to_int(m.group(1))
@@ -843,9 +847,11 @@ class Agent:
             return "Happy to help with a booking. For how many people, and when?"
 
         if self.scenario == "support":
-            inv = re.search(r"\b(INV[\s-]*\d{4}[\s-]*\d{3,6})\b", t, re.I)
+            compact = re.sub(r"[^A-Z0-9]", "", t.upper())          # "I-N-V-2-026-00417" -> "INV202600417"
+            inv = re.search(r"INV(\d{4})(\d{3,6})", compact)
             if inv:
-                mem.submit("invoice", re.sub(r"\s", "-", inv.group(1).upper()).replace("--", "-"), inv.group(0), t)
+                quote = re.search(r"I[\s.-]*N[\s.-]*V[\w\s.-]*?\d(?:[\s.-]*\d)*", t, re.I)
+                mem.submit("invoice", f"INV-{inv.group(1)}-{inv.group(2)}", quote.group(0) if quote else t[:40], t)
             m = re.search(r"(\d+)\s+(?:gpu\s+)?hours?", low) or re.search(r"\b(\w+)\s+gpu hours?", low)
             if m and to_int(m.group(1)) is not None:
                 mem.submit("hours_used", to_int(m.group(1)), m.group(0), t)
@@ -884,11 +890,20 @@ class Agent:
 
 
 def heard_before(clip, cut_s):
-    """Split the agent's words into what the caller heard before cutting in, and the rest."""
+    """Split the agent's words into what the caller heard before cutting in, and the rest.
+    Gradium's stream timestamps each text piece (a phrase or a word) with start_s and stop_s."""
     words = clip.text.split()
-    if clip.words and all(w[1] is not None for w in clip.words):
-        n = sum(1 for w in clip.words if w[2] is not None and w[2] <= cut_s)
-        n = round(n / max(len(clip.words), 1) * len(words))
+    timed = [w for w in clip.words if w[1] is not None and w[2] is not None]
+    if timed:
+        n = 0
+        for piece, start, stop in timed:
+            k = len(piece.split())
+            if stop <= cut_s:
+                n += k
+            else:
+                if start < cut_s:   # cut in the middle of this piece: share it out by time
+                    n += int(k * (cut_s - start) / max(stop - start, 1e-6))
+                break
     else:   # no timestamps: estimate from the length of the clip
         n = int(len(words) * min(cut_s / max(clip.seconds, 0.1), 1.0))
     return " ".join(words[:n]), " ".join(words[n:])
