@@ -3,6 +3,22 @@
 #
 # **Gradium × TensorTonic Voice Challenge (20 Nov – 20 Dec 2026)**
 #
+# **Who it's for.** Anyone who has to *hear* text that was written to be read:
+#
+# - **Pharmacies and clinics** that read prescriptions and appointment details to patients over the phone
+#   or through an app. "5 mg PO BID × 7 days" must come out as "five milligrams by mouth, twice a day,
+#   for seven days", never as letters and symbols.
+# - **Billing and support lines** that read invoice numbers, amounts and account digits back to callers,
+#   so the caller can check them and type them.
+# - **Restaurants, airlines and booking desks** whose callers change their minds mid-call ("actually, make
+#   that five"). The agent keeps the change *and* what was said before, with the caller's own words as proof.
+# - **People who listen instead of read**: low-vision users, people on the move, and learners who want a
+#   paper or a formula explained aloud.
+#
+# A misread dose, a misheard account number or a lost correction means a wrong dose, a wrong payment or a
+# wrong booking. ONE FOR ALL is built to make those mistakes rare, and visible when they happen.
+# Section 12 lets you try it on your own text and your own call.
+#
 # ONE FOR ALL is a voice-first assistant. This notebook is its voice core, built on Gradium:
 #
 # 1. **Say it right — Reader.** A *speakable-text* layer rewrites invoices, prescriptions, bookings,
@@ -838,7 +854,8 @@ class Agent:
             if mem.facts.get("party_size") and mem.facts["party_size"]["history"]:
                 h, mi = mem.get("time", "20:00").split(":")
                 return (f"No problem, I've changed it to {num2words(mem.get('party_size'))} people at "
-                        f"{say_time(h, mi)}. I kept the earlier booking for four in the history.")
+                        f"{say_time(h, mi)}. I kept the earlier booking for "
+                        f"{num2words(mem.facts['party_size']['history'][-1]['value'])} in the history.")
             if mem.get("party_size"):
                 h, mi = mem.get("time", "20:00").split(":")
                 return (f"Lovely. I can offer a table for {num2words(mem.get('party_size'))} on "
@@ -1006,3 +1023,60 @@ for r in ok:
         print(f"  {r['label']:<34} {r['status']!s:<6} {r['session_id']}")
 for r in bad:
     print(f"  ⚠ {r['label']}: {r['status']} {r['note']}")
+
+# %% [markdown]
+# ## 12 · Try it yourself
+#
+# Change the two settings below and run this cell on its own (Shift + Enter) after a full run.
+#
+# - `MY_TEXT` is any text to read aloud: paste an invoice line, a prescription, a booking or a formula.
+#   You see every rewrite, hear the result, and get a speech-to-text check.
+# - `MY_CALL` is a phone call you write yourself, one caller line per item. `scenario` picks the agent:
+#   `"booking"` (a restaurant table), `"support"` (an invoice refund) or `"tutor"` (attention in Transformers).
+#   Each line is spoken in the caller's voice, heard by Gradium speech-to-text, and answered from E-BRAIN memory.
+#
+# The agent follows rules, not a language model, so it understands lines like the examples best.
+# This cell costs about 600 credits as written.
+
+# %%
+MY_TEXT = ("Your appointment with Dr. Siobhan Marais is on Tue 12/15 at 3:45 PM. "
+           "Copay: $25.50. Ref #APT-2026-0091. Take 10 mg PO qHS.")
+MY_CALL = {"scenario": "booking",
+           "lines": ["Hi, can I get a table for two on Saturday at 7 pm?",
+                     "Sorry, make that three people.",
+                     "Can you repeat that back to me?"]}
+
+mine_from = len(LEDGER)
+spoken, changes = speakable(MY_TEXT, "prescription")
+print(f"━━ Your text ━━\n{MY_TEXT}\n\n{len(changes)} rewrites:")
+show_changes(changes)
+print(f"\nSpoken as: {spoken}")
+try:
+    clip = tts(spoken, VOICES["narrator"]["uid"], label="my text")
+    clip.play("▶ your text:")
+    heard, sid = stt(clip.audio, label="my text check")
+    print(f"   round trip: {similarity(spoken, heard):.0%} match. Heard: {heard}")
+except GradiumError as e:
+    print("   skipped:", e)
+
+print(f"\n════ Your call · {MY_CALL['scenario']} ════")
+agent = Agent("my-call", MY_CALL["scenario"])
+for i, line in enumerate(MY_CALL["lines"], 1):
+    try:
+        caller = tts(line, VOICES["caller"]["uid"], label=f"my call caller {i}")
+        caller.play(f"📞 you: {line}")
+        heard, stt_sid = stt(caller.audio, label=f"my call hear {i}")
+        print(f"   👂 heard: {heard}")
+        reply_text = tidy(agent.understand(heard or line))
+        reply = agent.say(reply_text, label=f"my call reply {i}")
+        reply.play(f"🤖 agent: {reply_text}")
+    except GradiumError as e:
+        print(f"   line {i} skipped: {e}")
+agent.mem.save()
+print("\nWhat E-BRAIN remembers, with proof:")
+for key, fact in agent.mem.facts.items():
+    before = f"   (before: {', '.join(str(h['value']) for h in fact['history'])})" if fact["history"] else ""
+    print(f"   {key:<14} {fact['value']!s:<10} ← “{fact['evidence'][-1]['quote']}”{before}")
+print("\nSession IDs from this cell:")
+for r in LEDGER[mine_from:]:
+    print(f"   {r['label']:<24} {r['status']!s:<6} {r['session_id']}")

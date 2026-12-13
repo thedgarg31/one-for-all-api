@@ -7,12 +7,19 @@ inside the TensorTonic contest notebook, and every sound it plays comes from a l
 
 | File | What it is |
 |---|---|
-| `one_for_all_voice.ipynb` | The notebook: 12 code cells and 12 explanation cells |
+| `one_for_all_voice.ipynb` | The notebook: 13 code cells and 13 explanation cells |
 | `one_for_all_voice.py` | The same notebook as a plain Python file (`# %%` cells), easy to read in a diff |
 
 ## Who it is for and what it does
 
-People who listen to text they can't afford to mishear: a prescription, an invoice, a booking, a support call.
+People who listen to text they can't afford to mishear:
+
+* **Pharmacies and clinics** reading prescriptions and appointments to patients ("5 mg PO BID × 7 days" →
+  "five milligrams by mouth, twice a day, for seven days").
+* **Billing and support lines** reading invoice numbers, amounts and account digits back to callers.
+* **Restaurants, airlines and booking desks** whose callers change their minds mid-call. The agent keeps the change
+  and what was said before, with the caller's own words as proof.
+* **People who listen instead of read:** low-vision users, people on the move, learners who want a formula explained aloud.
 
 1. **Say it right (Reader).** `speakable()` rewrites the spans that voices usually get wrong, and only those:
    money (`$40.70` → "forty dollars and seventy cents"), dates, times, phone numbers, one-time codes, account numbers,
@@ -30,7 +37,10 @@ People who listen to text they can't afford to mishear: a prescription, an invoi
    * **Barge-in:** when the caller cuts in (`interrupt_after_ms`), the agent's audio is cut at that moment, and the word
      timestamps from the stream tell it what the caller heard. "Go on" resumes the unheard part, "too fast" slows the
      voice (`padding_bonus`), and "repeat the time" reads the fact back from memory with its quote.
-3. **Findings.** Every request is logged with its `X-Gradium-Session-Id`. Each spoken line is checked with a
+3. **Try it yourself (section 12).** Set `MY_TEXT` to any text and `MY_CALL` to your own caller lines
+   (`booking`, `support` or `tutor`), then run the cell. You get the rewrites, the audio, a speech-to-text check,
+   the agent's spoken replies and what E-BRAIN remembered, with its proof. About 600 credits as written.
+4. **Findings.** Every request is logged with its `X-Gradium-Session-Id`. Each spoken line is checked with a
    speech-to-text round trip, and lines that match poorly are printed as candidate findings, with both session IDs.
 
 ## Gradium features used
@@ -90,7 +100,7 @@ findings). The pronunciation-dictionary test in section 9 is a good candidate, w
 ## Limits
 
 * The agent's understanding is rule-based, like E-BRAIN's `mvp-1` engine. It covers the three sample scenarios
-  (booking, invoice support, attention tutor), not open conversation. That keeps answers exact and makes no paid model calls.
+  (booking, invoice support, attention tutor) and lines like them (section 12), not open conversation. That keeps answers exact and makes no paid model calls.
 * The respellings for names in `NAMES` are our best guesses. Check them by ear.
 * The notebook has no live microphone, so callers are audio files, as the contest describes.
 
